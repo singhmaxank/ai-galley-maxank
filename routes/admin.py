@@ -21,6 +21,70 @@ def admin_required(f):
     return wrapper
 
 
+@bp.route("/debug/drive-check")
+@login_required
+@admin_required
+def debug_drive_check():
+    """
+    Temporary diagnostic page - safe to leave in, shows no secrets.
+    Visit /admin/debug/drive-check while logged in as admin.
+    """
+    import base64
+    import json
+    import time
+    from datetime import datetime, timezone
+
+    raw = (current_app.config.get("GOOGLE_SERVICE_ACCOUNT_JSON") or "").strip()
+    result = {"server_time_utc": datetime.now(timezone.utc).isoformat()}
+
+    if not raw:
+        result["error"] = "GOOGLE_SERVICE_ACCOUNT_JSON is empty or not set."
+        return result
+
+    # Try to parse as plain JSON, then as base64
+    info = None
+    parse_method = None
+    try:
+        info = json.loads(raw)
+        parse_method = "plain JSON"
+    except json.JSONDecodeError:
+        try:
+            decoded = base64.b64decode(raw).decode("utf-8")
+            info = json.loads(decoded)
+            parse_method = "base64-decoded JSON"
+        except Exception as e:
+            result["parse_error"] = str(e)
+            return result
+
+    result["parse_method"] = parse_method
+    result["client_email"] = info.get("client_email")
+    result["project_id"] = info.get("project_id")
+    result["private_key_id"] = info.get("private_key_id")  # not secret, just an ID
+    result["private_key_starts_with"] = info.get("private_key", "")[:31]
+    result["private_key_ends_with"] = info.get("private_key", "")[-30:]
+
+    # Now actually try to authenticate
+    try:
+        from google.oauth2 import service_account
+        import google.auth.transport.requests
+
+        creds = service_account.Credentials.from_service_account_info(
+            info, scopes=["https://www.googleapis.com/auth/drive.readonly"]
+        )
+        request = google.auth.transport.requests.Request()
+        t0 = time.time()
+        creds.refresh(request)
+        result["auth_success"] = True
+        result["token_preview"] = creds.token[:15] + "..."
+        result["auth_took_seconds"] = round(time.time() - t0, 2)
+    except Exception as e:
+        result["auth_success"] = False
+        result["auth_error_type"] = type(e).__name__
+        result["auth_error"] = str(e)
+
+    return result
+
+
 @bp.route("/")
 @login_required
 @admin_required
