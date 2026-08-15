@@ -10,6 +10,7 @@ Setup (one-time, done by you the admin):
 5. Paste the folder's share link into the "Create Event" form in the app.
 """
 
+import base64
 import io
 import json
 import re
@@ -47,7 +48,20 @@ def get_drive_service(service_account_json: str):
             "GOOGLE_SERVICE_ACCOUNT_JSON is not set. Add your service account "
             "credentials as an environment variable."
         )
-    info = json.loads(service_account_json)
+    raw = service_account_json.strip()
+    try:
+        info = json.loads(raw)
+    except json.JSONDecodeError:
+        # Fallback: the value is base64-encoded JSON (recommended - avoids
+        # multi-line private key content getting mangled by web form inputs).
+        try:
+            decoded = base64.b64decode(raw).decode("utf-8")
+            info = json.loads(decoded)
+        except Exception as e:
+            raise RuntimeError(
+                "GOOGLE_SERVICE_ACCOUNT_JSON is neither valid JSON nor valid "
+                f"base64-encoded JSON. Re-check how it was pasted. ({e})"
+            )
     creds = service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
     return build("drive", "v3", credentials=creds, cache_discovery=False)
 
