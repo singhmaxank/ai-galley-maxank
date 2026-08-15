@@ -1,3 +1,4 @@
+import gc
 import os
 import threading
 
@@ -5,6 +6,16 @@ from extensions import db
 from models import Event, Photo, FaceEmbedding
 import google_drive
 import face_utils
+
+# Commit to Postgres every N photos instead of every single one - fewer
+# network round trips over the connection pooler means a noticeably faster
+# sync, at the cost of slightly coarser progress-bar granularity.
+COMMIT_BATCH_SIZE = 5
+# Force garbage collection periodically - long-running loops that repeatedly
+# allocate large numpy arrays can fragment memory even when each array is
+# individually freed; an explicit collect keeps peak RSS from creeping up
+# over a multi-hundred-photo sync on a memory-constrained free-tier instance.
+GC_EVERY = 15
 
 
 def sync_event_async(app, event_id):
@@ -38,55 +49,61 @@ def _sync_event(app, event_id):
             os.makedirs(thumb_dir, exist_ok=True)
 
             existing_ids = {p.drive_file_id for p in event.photos}
+            since_commit = 0
 
-            for f in files:
+            for i, f in enumerate(files, start=1):
                 if f["id"] in existing_ids:
                     event.processed_photos += 1
                     continue
 
-                local_path = os.path.join(event_dir, f["id"] + "_" + f["name"])
+                # Wrap each photo independently so one bad file (corrupt
+                # image, transient network hiccup) can't kill the whole sync.
                 try:
+                    local_path = os.path.join(event_dir, f["id"] + "_" + f["name"])
                     google_drive.download_file(service, f["id"], local_path)
-                except Exception as e:
-                    event.sync_message = f"Failed to download {f['name']}: {e}"
-                    db.session.commit()
-                    continue
 
-                thumb_path = os.path.join(thumb_dir, f["id"] + ".jpg")
-                try:
-                    face_utils.make_thumbnail(local_path, thumb_path)
-                except Exception:
-                    thumb_path = None
+                    thumb_path = os.path.join(thumb_dir, f["id"] + ".jpg")
+                    try:
+                        face_utils.make_thumbnail(local_path, thumb_path)
+                    except Exception:
+                        thumb_path = None
 
-                photo = Photo(
-                    event_id=event.id,
-                    drive_file_id=f["id"],
-                    filename=f["name"],
-                    local_path=local_path,
-                    thumbnail_path=thumb_path,
-                )
-                db.session.add(photo)
-                db.session.commit()
+                    photo = Photo(
+                        event_id=event.id,
+                        drive_file_id=f["id"],
+                        filename=f["name"],
+                        local_path=local_path,
+                        thumbnail_path=thumb_path,
+                    )
+                    db.session.add(photo)
+                    db.session.flush()  # get photo.id without a full round trip
 
-                # Face detection + encoding (the expensive step) happens once, here.
-                try:
                     encodings = face_utils.encode_faces_in_image(local_path)
                     for enc in encodings:
                         fe = FaceEmbedding(photo_id=photo.id)
                         fe.vector = enc
                         db.session.add(fe)
                     photo.faces_processed = True
+
                 except Exception as e:
-                    event.sync_message = f"Face processing failed on {f['name']}: {e}"
+                    event.sync_message = f"Skipped {f.get('name', '?')}: {e}"
 
                 event.processed_photos += 1
-                db.session.commit()
+                since_commit += 1
+
+                if since_commit >= COMMIT_BATCH_SIZE or i == len(files):
+                    db.session.commit()
+                    since_commit = 0
+
+                if i % GC_EVERY == 0:
+                    gc.collect()
 
             event.sync_status = "ready"
             event.sync_message = f"Sync complete. {event.processed_photos}/{event.total_photos} photos processed."
             db.session.commit()
 
         except Exception as e:
+            db.session.rollback()
             event.sync_status = "error"
             event.sync_message = str(e)
             db.session.commit()

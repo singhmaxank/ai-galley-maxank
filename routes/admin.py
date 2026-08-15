@@ -103,14 +103,17 @@ def create_user():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         username = request.form.get("username", "").strip()
+        phone = request.form.get("phone", "").strip() or None
         password = request.form.get("password", "")
 
         if not name or not username or not password:
-            flash("All fields are required.", "error")
+            flash("Name, username, and password are required.", "error")
         elif User.query.filter_by(username=username).first():
             flash("That username is already taken.", "error")
+        elif phone and User.query.filter_by(phone=phone).first():
+            flash("That phone number is already in use.", "error")
         else:
-            user = User(name=name, username=username, role="guest")
+            user = User(name=name, username=username, phone=phone, role="guest")
             user.set_password(password)
             db.session.add(user)
             db.session.commit()
@@ -120,19 +123,40 @@ def create_user():
     return render_template("admin_create_user.html")
 
 
-@bp.route("/users/<int:user_id>/change-password", methods=["POST"])
+@bp.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
 @login_required
 @admin_required
-def change_password(user_id):
+def edit_user(user_id):
     user = User.query.get_or_404(user_id)
-    new_password = request.form.get("password", "")
-    if len(new_password) < 4:
-        flash("Password must be at least 4 characters.", "error")
-    else:
-        user.set_password(new_password)
-        db.session.commit()
-        flash(f"Password updated for {user.name}.", "success")
-    return redirect(url_for("admin.dashboard"))
+
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        username = request.form.get("username", "").strip()
+        phone = request.form.get("phone", "").strip() or None
+        new_password = request.form.get("password", "").strip()
+
+        duplicate_username = User.query.filter(User.username == username, User.id != user.id).first()
+        duplicate_phone = phone and User.query.filter(User.phone == phone, User.id != user.id).first()
+
+        if not name or not username:
+            flash("Name and username are required.", "error")
+        elif duplicate_username:
+            flash("That username is already taken by another user.", "error")
+        elif duplicate_phone:
+            flash("That phone number is already in use by another user.", "error")
+        elif new_password and len(new_password) < 4:
+            flash("Password must be at least 4 characters.", "error")
+        else:
+            user.name = name
+            user.username = username
+            user.phone = phone
+            if new_password:
+                user.set_password(new_password)
+            db.session.commit()
+            flash(f"Updated {user.name}.", "success")
+            return redirect(url_for("admin.dashboard"))
+
+    return render_template("admin_edit_user.html", user=user)
 
 
 @bp.route("/users/<int:user_id>/delete", methods=["POST"])

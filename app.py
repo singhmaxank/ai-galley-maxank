@@ -37,9 +37,24 @@ def create_app():
 
     with app.app_context():
         db.create_all()
+        _migrate_add_missing_columns(app)
         _bootstrap_admin(app)
 
     return app
+
+
+def _migrate_add_missing_columns(app):
+    """
+    Lightweight migration for a small single-tenant app (no Alembic).
+    Safe to run every startup - IF NOT EXISTS makes it a no-op once applied.
+    """
+    from sqlalchemy import text
+    try:
+        with db.engine.connect() as conn:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20)"))
+            conn.commit()
+    except Exception as e:
+        print(f"[migrate] Skipped (likely SQLite, which doesn't support IF NOT EXISTS here): {e}")
 
 
 def _bootstrap_admin(app):

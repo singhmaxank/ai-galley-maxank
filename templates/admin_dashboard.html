@@ -8,7 +8,7 @@
     <h2>Events</h2>
     <a class="btn" href="{{ url_for('admin.create_event') }}">+ New Event</a>
   </div>
-  <table>
+  <div class="table-scroll"><table>
     <tr><th>Name</th><th>Status</th><th>Photos</th><th>Actions</th></tr>
     {% for e in events %}
     <tr>
@@ -31,7 +31,7 @@
     {% else %}
     <tr><td colspan="4">No events yet.</td></tr>
     {% endfor %}
-  </table>
+  </table></div>
 </section>
 
 <section class="card">
@@ -39,20 +39,16 @@
     <h2>Guest Users</h2>
     <a class="btn" href="{{ url_for('admin.create_user') }}">+ New User</a>
   </div>
-  <table>
-    <tr><th>Name</th><th>Username</th><th>Change Password</th><th>Actions</th></tr>
+  <div class="table-scroll"><table>
+    <tr><th>Name</th><th>Username</th><th>Phone</th><th>Actions</th></tr>
     {% for u in users %}
     <tr>
       <td>{{ u.name }}</td>
       <td>{{ u.username }}</td>
+      <td>{{ u.phone or '—' }}</td>
       <td>
-        <form method="post" action="{{ url_for('admin.change_password', user_id=u.id) }}" style="display:flex; gap:6px;">
-          <input type="password" name="password" placeholder="New password" required minlength="4">
-          <button class="btn-small" type="submit">Update</button>
-        </form>
-      </td>
-      <td>
-        <form method="post" action="{{ url_for('admin.delete_user', user_id=u.id) }}"
+        <a class="btn-small" href="{{ url_for('admin.edit_user', user_id=u.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('admin.delete_user', user_id=u.id) }}" style="display:inline"
               onsubmit="return confirm('Delete this user?');">
           <button class="btn-small btn-danger" type="submit">Delete</button>
         </form>
@@ -61,6 +57,6 @@
     {% else %}
     <tr><td colspan="4">No guest users yet.</td></tr>
     {% endfor %}
-  </table>
+  </table></div>
 </section>
 {% endblock %}

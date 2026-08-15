@@ -8,11 +8,26 @@ list, which is fast even for a few thousand photos.
 
 import numpy as np
 import face_recognition
-from PIL import Image
+from PIL import Image, ImageOps
+
+# Cap the longest edge before face detection. This is the single biggest lever
+# on both memory use and speed - a 4000x3000 phone photo has ~25x more pixels
+# to scan than one capped at 1280px, for no real accuracy loss on group photos.
+MAX_DETECTION_DIM = 1280
+
+
+def _load_resized_array(image_path: str, max_dim: int = MAX_DETECTION_DIM):
+    with Image.open(image_path) as img:
+        img = ImageOps.exif_transpose(img)  # respect phone camera orientation
+        img = img.convert("RGB")
+        if max(img.size) > max_dim:
+            img.thumbnail((max_dim, max_dim), Image.LANCZOS)
+        return np.array(img)
 
 
 def make_thumbnail(src_path: str, dest_path: str, max_size=(500, 500)):
     with Image.open(src_path) as img:
+        img = ImageOps.exif_transpose(img)
         img = img.convert("RGB")
         img.thumbnail(max_size)
         img.save(dest_path, "JPEG", quality=85)
@@ -20,28 +35,31 @@ def make_thumbnail(src_path: str, dest_path: str, max_size=(500, 500)):
 
 def encode_faces_in_image(image_path: str):
     """Returns a list of 128-d numpy encodings, one per face found in the image."""
-    image = face_recognition.load_image_file(image_path)
-    # 'hog' model is CPU-friendly and fast enough for batch processing.
-    # switch to model='cnn' if you have a GPU worker for higher accuracy.
+    image = _load_resized_array(image_path)
     face_locations = face_recognition.face_locations(image, model="hog")
     if not face_locations:
+        del image
         return []
-    return face_recognition.face_encodings(image, known_face_locations=face_locations)
+    encodings = face_recognition.face_encodings(image, known_face_locations=face_locations)
+    del image
+    return encodings
 
 
 def encode_selfie(image_path: str):
     """Returns a single encoding for the most prominent face in a selfie, or None."""
-    image = face_recognition.load_image_file(image_path)
+    image = _load_resized_array(image_path)
     locations = face_recognition.face_locations(image, model="hog")
     if not locations:
+        del image
         return None
-    # pick the largest face box (closest to camera) in case of accidental extras
+
     def area(loc):
         top, right, bottom, left = loc
         return (bottom - top) * (right - left)
 
     locations = sorted(locations, key=area, reverse=True)
     encodings = face_recognition.face_encodings(image, known_face_locations=[locations[0]])
+    del image
     return encodings[0] if encodings else None
 
 
