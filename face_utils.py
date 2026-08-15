@@ -68,7 +68,13 @@ def encode_faces_in_image(image_path: str):
 
 def encode_selfie(image_path: str):
     """Returns a single encoding for the most prominent face in a selfie, or None."""
-    with _processing_semaphore:
+    # Bounded wait, not indefinite - if a sync is actively hogging processing
+    # slots, a guest's scan should fail with a clear "try again" message
+    # rather than hang until the browser gives up and shows a blank page.
+    acquired = _processing_semaphore.acquire(timeout=20)
+    if not acquired:
+        raise TimeoutError("Server is busy processing photos right now. Please try again in a moment.")
+    try:
         image = _load_resized_array(image_path, max_dim=SELFIE_DETECTION_DIM)
         locations = face_recognition.face_locations(image, model="hog")
         if not locations:
@@ -88,6 +94,8 @@ def encode_selfie(image_path: str):
         )
         del image
         return encodings[0] if encodings else None
+    finally:
+        _processing_semaphore.release()
 
 
 def find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance=0.5):

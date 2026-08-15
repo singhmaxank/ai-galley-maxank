@@ -6,11 +6,10 @@
 <div class="action-bar">
   <a class="btn" id="download-all-btn" href="{{ url_for('guest.download_all', event_id=event.id) }}">⬇ Download Full Album ({{ photos|length }} photos)</a>
 
-  {% if matched_ids %}
-    <a class="btn btn-accent" id="download-matches-btn" href="{{ url_for('guest.download_matches', event_id=event.id) }}">
-      ⬇ Download My {{ matched_ids|length }} Photos
-    </a>
-  {% endif %}
+  <a class="btn btn-accent" id="download-matches-btn" href="{{ url_for('guest.download_matches', event_id=event.id) }}"
+     style="{{ '' if matched_ids else 'display:none' }}">
+    ⬇ Download My <span id="matched-count">{{ matched_ids|length if matched_ids else 0 }}</span> Photos
+  </a>
 </div>
 
 <div class="card camera-card">
@@ -29,26 +28,22 @@
     <button type="button" id="retake-btn" class="btn btn-small" style="display:none">↺ Retake</button>
   </div>
 
-  <form method="post" enctype="multipart/form-data" action="{{ url_for('guest.scan_face', event_id=event.id) }}" id="scan-form">
+  <form enctype="multipart/form-data" id="scan-form" data-action="{{ url_for('guest.scan_face', event_id=event.id) }}">
     <input type="file" name="selfie" id="selfie-input" accept="image/*" hidden required>
-    <button class="btn" type="submit" id="scan-btn" disabled><span class="aperture" aria-hidden="true"></span> Scan My Face</button>
+    <button class="btn" type="submit" id="scan-btn" disabled><span class="aperture" aria-hidden="true" style="display:none" id="scan-spinner"></span> Scan My Face</button>
   </form>
+
+  <div id="scan-error-banner" class="scan-error-banner"></div>
 </div>
 
-{% if matched_ids is not none %}
-  <h2>{{ matched_ids|length }} photo(s) matched your face</h2>
-{% else %}
-  <h2>All Photos</h2>
-{% endif %}
+<h2 id="results-heading">{% if matched_ids is not none %}{{ matched_ids|length }} photo(s) matched your face{% else %}All Photos{% endif %}</h2>
 
-<div class="grid photo-grid">
+<div class="grid photo-grid" id="photo-grid">
   {% for p in photos %}
-    {% if matched_ids is none or p.id in matched_ids %}
-    <div class="photo-tile">
+    <div class="photo-tile{{ '' if (matched_ids is none or p.id in matched_ids) else ' is-hidden' }}" data-photo-id="{{ p.id }}">
       <img src="{{ url_for('guest.photo_thumb', photo_id=p.id) }}" loading="lazy" decoding="async" alt="{{ p.filename }}">
       <a class="btn-small" href="{{ url_for('guest.download_photo', photo_id=p.id) }}">Download</a>
     </div>
-    {% endif %}
   {% endfor %}
 </div>
 {% endblock %}
@@ -62,13 +57,26 @@
   const captureBtn = document.getElementById('capture-btn');
   const retakeBtn = document.getElementById('retake-btn');
   const selfieInput = document.getElementById('selfie-input');
+  const scanForm = document.getElementById('scan-form');
   const scanBtn = document.getElementById('scan-btn');
-  const errorBox = document.getElementById('camera-error');
+  const scanSpinner = document.getElementById('scan-spinner');
+  const cameraErrorBox = document.getElementById('camera-error');
+  const scanErrorBanner = document.getElementById('scan-error-banner');
+  const loader = document.getElementById('global-loader');
+  const loaderText = document.getElementById('global-loader-text');
   let stream = null;
 
-  function showError(msg) {
-    errorBox.textContent = msg;
-    errorBox.style.display = 'block';
+  function showCameraError(msg) {
+    cameraErrorBox.textContent = msg;
+    cameraErrorBox.style.display = 'block';
+  }
+
+  function showScanError(msg) {
+    scanErrorBanner.textContent = msg;
+    scanErrorBanner.classList.add('is-visible');
+  }
+  function clearScanError() {
+    scanErrorBanner.classList.remove('is-visible');
   }
 
   async function startCamera() {
@@ -79,7 +87,7 @@
       });
       video.srcObject = stream;
     } catch (err) {
-      showError('Could not access your camera. Please allow camera permission and reload the page.');
+      showCameraError('Could not access your camera. Please allow camera permission and reload the page.');
     }
   }
 
@@ -88,7 +96,6 @@
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
-    // mirror horizontally to match the selfie preview the user sees
     ctx.translate(canvas.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -101,7 +108,7 @@
         dt.items.add(file);
         selfieInput.files = dt.files;
       } catch (err) {
-        showError('Your browser could not attach the captured photo. Please try Chrome or Safari on a recent device.');
+        showCameraError('Your browser could not attach the captured photo. Please try Chrome or Safari on a recent device.');
         return;
       }
 
@@ -112,9 +119,7 @@
       retakeBtn.style.display = 'inline-flex';
       scanBtn.disabled = false;
 
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-      }
+      if (stream) stream.getTracks().forEach((t) => t.stop());
     }, 'image/jpeg', 0.92);
   });
 
@@ -125,31 +130,91 @@
     retakeBtn.style.display = 'none';
     scanBtn.disabled = true;
     selfieInput.value = '';
+    clearScanError();
     startCamera();
   });
 
-  const scanForm = document.getElementById('scan-form');
-  const loader = document.getElementById('global-loader');
-  if (scanForm) {
-    scanForm.addEventListener('submit', () => {
-      scanBtn.classList.add('is-scanning');
-      scanBtn.disabled = true;
-      scanBtn.innerHTML = '<span class="aperture" aria-hidden="true"></span> Scanning…';
-      if (loader) {
-        document.getElementById('global-loader-text').textContent = 'Finding your photos…';
-        loader.classList.add('is-visible');
+  // --- AJAX scan submission with a real timeout, instead of a full-page
+  // form POST that can leave a blank/hung page if the request stalls. ---
+  const SCAN_TIMEOUT_MS = 40000;
+
+  function setScanning(isScanning) {
+    scanBtn.disabled = isScanning;
+    scanSpinner.style.display = isScanning ? 'inline-block' : 'none';
+    scanBtn.lastChild.textContent = isScanning ? ' Scanning…' : ' Scan My Face';
+    if (loader) {
+      loaderText.textContent = 'Finding your photos…';
+      loader.classList.toggle('is-visible', isScanning);
+    }
+  }
+
+  scanForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearScanError();
+    setScanning(true);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), SCAN_TIMEOUT_MS);
+
+    try {
+      const res = await fetch(scanForm.dataset.action, {
+        method: 'POST',
+        body: new FormData(scanForm),
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      let data;
+      try {
+        data = await res.json();
+      } catch (parseErr) {
+        throw new Error('The server sent back something unexpected. Please try again.');
       }
+
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not complete the scan. Please try again.');
+      }
+
+      applyMatches(data.matched_ids);
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        showScanError('This is taking longer than expected. Please check your connection and try again.');
+      } else {
+        showScanError(err.message || 'Something went wrong. Please try again.');
+      }
+    } finally {
+      setScanning(false);
+    }
+  });
+
+  function applyMatches(matchedIds) {
+    const matchedSet = new Set(matchedIds);
+    const tiles = document.querySelectorAll('.photo-tile');
+    tiles.forEach((tile) => {
+      const id = parseInt(tile.dataset.photoId, 10);
+      tile.classList.toggle('is-hidden', !matchedSet.has(id));
     });
+
+    document.getElementById('results-heading').textContent =
+      matchedIds.length + ' photo(s) matched your face';
+
+    const dlBtn = document.getElementById('download-matches-btn');
+    document.getElementById('matched-count').textContent = matchedIds.length;
+    dlBtn.style.display = matchedIds.length ? '' : 'none';
+
+    if (!matchedIds.length) {
+      showScanError('No matching photos found. Try a clearer, front-facing selfie with good lighting.');
+    }
   }
 
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     startCamera();
   } else {
-    showError('Your browser does not support camera access. Please try a different browser.');
+    showCameraError('Your browser does not support camera access. Please try a different browser.');
   }
 
-  // Fade thumbnails in as they finish loading instead of popping in raggedly,
-  // and mark ones that are already cached/loaded (common on repeat visits).
   document.querySelectorAll('.photo-tile img').forEach((img) => {
     if (img.complete) {
       img.classList.add('is-loaded');
@@ -159,14 +224,11 @@
     }
   });
 
-  // Downloads (especially "full album") can take a moment to zip server-side
-  // before the browser's save dialog appears - show brief feedback so it
-  // doesn't look like the click did nothing.
   function wireDownloadLoader(id, text) {
     const el = document.getElementById(id);
     if (!el || !loader) return;
     el.addEventListener('click', () => {
-      document.getElementById('global-loader-text').textContent = text;
+      loaderText.textContent = text;
       loader.classList.add('is-visible');
       setTimeout(() => loader.classList.remove('is-visible'), 2500);
     });
@@ -176,4 +238,3 @@
 })();
 </script>
 {% endblock %}
-

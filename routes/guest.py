@@ -5,7 +5,7 @@ import zipfile
 
 from flask import (
     Blueprint, render_template, redirect, url_for, request, flash,
-    send_file, current_app, session, abort, make_response
+    send_file, current_app, session, abort, make_response, jsonify
 )
 from flask_login import login_required, current_user
 from sqlalchemy.orm import selectinload
@@ -153,12 +153,16 @@ def photo_thumb(photo_id):
 @bp.route("/events/<int:event_id>/scan-face", methods=["POST"])
 @login_required
 def scan_face(event_id):
+    wants_json = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
     if not _guest_can_access(event_id):
         abort(403)
     event = Event.query.get_or_404(event_id)
 
     selfie = request.files.get("selfie")
     if not selfie or selfie.filename == "":
+        if wants_json:
+            return jsonify(ok=False, error="Please capture a selfie photo first."), 400
         flash("Please capture a selfie photo first.", "error")
         return redirect(url_for("guest.event_page", event_id=event_id))
 
@@ -167,21 +171,45 @@ def scan_face(event_id):
         tmp_path = tmp.name
 
     try:
-        selfie_encoding = face_utils.encode_selfie(tmp_path)
-    finally:
-        os.remove(tmp_path)
+        try:
+            selfie_encoding = face_utils.encode_selfie(tmp_path)
+        finally:
+            os.remove(tmp_path)
 
-    if selfie_encoding is None:
-        flash("No face detected in that photo. Try a clearer, front-facing selfie with good lighting.", "error")
+        if selfie_encoding is None:
+            msg = "No face detected in that photo. Try a clearer, front-facing selfie with good lighting."
+            if wants_json:
+                return jsonify(ok=False, error=msg), 400
+            flash(msg, "error")
+            return redirect(url_for("guest.event_page", event_id=event_id))
+
+        photo_embeddings = _get_photo_embeddings(event)
+
+        tolerance = current_app.config["FACE_MATCH_TOLERANCE"]
+        matched_ids = face_utils.find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance)
+
+    except TimeoutError as e:
+        msg = str(e)
+        if wants_json:
+            return jsonify(ok=False, error=msg), 503
+        flash(msg, "error")
         return redirect(url_for("guest.event_page", event_id=event_id))
-
-    photo_embeddings = _get_photo_embeddings(event)
-
-    tolerance = current_app.config["FACE_MATCH_TOLERANCE"]
-    matched_ids = face_utils.find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance)
+    except Exception as e:
+        # Any unexpected failure (timeout-adjacent errors, decode issues, a
+        # sync running concurrently, etc.) now returns a real error the
+        # front end can show, instead of the request just hanging until the
+        # browser gives up and shows a blank page.
+        msg = "Something went wrong during the scan. Please try again."
+        if wants_json:
+            return jsonify(ok=False, error=msg), 500
+        flash(msg, "error")
+        return redirect(url_for("guest.event_page", event_id=event_id))
 
     # remember the match for this session so "download all matches" works too
     session[f"matches_event_{event_id}"] = list(matched_ids)
+
+    if wants_json:
+        return jsonify(ok=True, matched_ids=list(matched_ids))
 
     photos = Photo.query.filter_by(event_id=event.id).all()
     return render_template("event_page.html", event=event, photos=photos, matched_ids=matched_ids)
