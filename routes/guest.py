@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import zipfile
 
 from flask import (
@@ -7,6 +8,7 @@ from flask import (
     send_file, current_app, session, abort
 )
 from flask_login import login_required, current_user
+from sqlalchemy.orm import selectinload
 
 from models import Event, Photo, FaceEmbedding
 import face_utils
@@ -106,11 +108,15 @@ def scan_face(event_id):
         flash("No face detected in that photo. Try a clearer, front-facing selfie.", "error")
         return redirect(url_for("guest.event_page", event_id=event_id))
 
-    photos = Photo.query.filter_by(event_id=event.id).all()
-    photo_embeddings = []
-    for p in photos:
-        vectors = [fe.vector for fe in p.embeddings]
-        photo_embeddings.append((p.id, vectors))
+    # Single bulk query (with embeddings eager-loaded) instead of one query
+    # PER photo - this was the actual cause of "scan takes forever": 223
+    # photos meant 223+ separate round trips to Postgres over the pooler.
+    photos = (
+        Photo.query.options(selectinload(Photo.embeddings))
+        .filter_by(event_id=event.id)
+        .all()
+    )
+    photo_embeddings = [(p.id, [fe.vector for fe in p.embeddings]) for p in photos]
 
     tolerance = current_app.config["FACE_MATCH_TOLERANCE"]
     matched_ids = face_utils.find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance)

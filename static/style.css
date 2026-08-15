@@ -245,3 +245,23 @@ a:focus-visible, button:focus-visible, input:focus-visible {
   .scan-form { flex-direction: column; align-items: stretch; }
   h1 { font-size: 1.5rem; }
 }
+
+/* ---------- Live camera capture ---------- */
+.camera-card { max-width: 420px; }
+.camera-box {
+  position: relative;
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 3 / 4;
+  margin: 14px 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--glass-border);
+}
+.camera-box video, .camera-box img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  transform: scaleX(-1); /* mirror the live preview like a selfie camera */
+}
+.camera-box img { transform: none; } /* already mirrored at capture time on the canvas */
+.camera-controls { display: flex; gap: 10px; flex-wrap: wrap; }

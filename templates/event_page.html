@@ -6,16 +6,33 @@
 <div class="action-bar">
   <a class="btn" href="{{ url_for('guest.download_all', event_id=event.id) }}">⬇ Download Full Album ({{ photos|length }} photos)</a>
 
-  <form method="post" enctype="multipart/form-data" action="{{ url_for('guest.scan_face', event_id=event.id) }}" class="scan-form" id="scan-form">
-    <input type="file" name="selfie" accept="image/*" capture="user" required>
-    <button class="btn" type="submit" id="scan-btn"><span class="aperture" aria-hidden="true"></span> Scan My Face</button>
-  </form>
-
   {% if matched_ids %}
     <a class="btn btn-accent" href="{{ url_for('guest.download_matches', event_id=event.id) }}">
       ⬇ Download My {{ matched_ids|length }} Photos
     </a>
   {% endif %}
+</div>
+
+<div class="card camera-card">
+  <h2>Find My Photos</h2>
+  <p class="small-text">Look at the camera and capture a clear, front-facing selfie.</p>
+
+  <div class="camera-box">
+    <video id="camera-video" autoplay playsinline muted></video>
+    <img id="captured-preview" alt="Captured selfie preview" style="display:none">
+    <canvas id="camera-canvas" style="display:none"></canvas>
+  </div>
+  <p id="camera-error" class="flash flash-error" style="display:none"></p>
+
+  <div class="camera-controls">
+    <button type="button" id="capture-btn" class="btn">📸 Capture</button>
+    <button type="button" id="retake-btn" class="btn btn-small" style="display:none">↺ Retake</button>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('guest.scan_face', event_id=event.id) }}" id="scan-form">
+    <input type="file" name="selfie" id="selfie-input" accept="image/*" hidden required>
+    <button class="btn" type="submit" id="scan-btn" disabled><span class="aperture" aria-hidden="true"></span> Scan My Face</button>
+  </form>
 </div>
 
 {% if matched_ids is not none %}
@@ -38,14 +55,89 @@
 
 {% block scripts %}
 <script>
-  const scanForm = document.getElementById('scan-form');
+(function () {
+  const video = document.getElementById('camera-video');
+  const preview = document.getElementById('captured-preview');
+  const canvas = document.getElementById('camera-canvas');
+  const captureBtn = document.getElementById('capture-btn');
+  const retakeBtn = document.getElementById('retake-btn');
+  const selfieInput = document.getElementById('selfie-input');
   const scanBtn = document.getElementById('scan-btn');
+  const errorBox = document.getElementById('camera-error');
+  let stream = null;
+
+  function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.style.display = 'block';
+  }
+
+  async function startCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 720 } },
+        audio: false
+      });
+      video.srcObject = stream;
+    } catch (err) {
+      showError('Could not access your camera. Please allow camera permission and reload the page.');
+    }
+  }
+
+  captureBtn.addEventListener('click', () => {
+    if (!video.videoWidth) return;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    // mirror horizontally to match the selfie preview the user sees
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], 'selfie.jpg', { type: 'image/jpeg' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      selfieInput.files = dt.files;
+
+      preview.src = URL.createObjectURL(blob);
+      preview.style.display = 'block';
+      video.style.display = 'none';
+      captureBtn.style.display = 'none';
+      retakeBtn.style.display = 'inline-flex';
+      scanBtn.disabled = false;
+
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+      }
+    }, 'image/jpeg', 0.92);
+  });
+
+  retakeBtn.addEventListener('click', () => {
+    preview.style.display = 'none';
+    video.style.display = 'block';
+    captureBtn.style.display = 'inline-flex';
+    retakeBtn.style.display = 'none';
+    scanBtn.disabled = true;
+    selfieInput.value = '';
+    startCamera();
+  });
+
+  const scanForm = document.getElementById('scan-form');
   if (scanForm) {
     scanForm.addEventListener('submit', () => {
       scanBtn.classList.add('is-scanning');
       scanBtn.disabled = true;
-      scanBtn.querySelector('span:last-child') || (scanBtn.innerHTML = scanBtn.innerHTML.replace('Scan My Face', 'Scanning…'));
+      scanBtn.innerHTML = '<span class="aperture" aria-hidden="true"></span> Scanning…';
     });
   }
+
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    startCamera();
+  } else {
+    showError('Your browser does not support camera access. Please try a different browser.');
+  }
+})();
 </script>
 {% endblock %}
+
