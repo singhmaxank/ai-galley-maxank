@@ -3,12 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Photo Gallery{% endblock %}</title>
+  <title>{% block title %}Maxank AI Gallery{% endblock %}</title>
+
+  <!-- Aperture-motif favicon: violet-cyan iris ring with a lens highlight -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%239333ea'/%3E%3Cstop offset='100%25' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='%23060215'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='url(%23g)' stroke-width='3' stroke-dasharray='10 6'/%3E%3Cpolygon points='32,14 46,24 40,42 24,42 18,24' fill='none' stroke='url(%23g)' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='32' r='7' fill='url(%23g)'/%3E%3Ccircle cx='29' cy='29' r='2' fill='%23ffffff' opacity='0.9'/%3E%3C/svg%3E">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+  <div class="bg-orbs" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
   <nav class="navbar">
-    <a href="{{ url_for('guest.dashboard') if current_user.is_authenticated and not current_user.is_admin else url_for('auth.login') }}" class="brand">📸 Event Gallery</a>
+    <a href="{{ url_for('guest.dashboard') if current_user.is_authenticated and not current_user.is_admin else url_for('auth.login') }}" class="brand">
+      <svg class="aperture-mini" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="navg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#9333ea"/><stop offset="100%" stop-color="#22d3ee"/></linearGradient></defs><polygon points="32,10 50,22 43,46 21,46 14,22" fill="none" stroke="url(#navg)" stroke-width="4"/><circle cx="32" cy="32" r="8" fill="url(#navg)"/></svg>
+      Maxank AI Gallery
+    </a>
     {% if current_user.is_authenticated %}
       <span class="nav-user">{{ current_user.name }}</span>
       {% if current_user.is_admin %}<a href="{{ url_for('admin.dashboard') }}">Admin</a>{% endif %}
@@ -27,5 +44,12 @@
 
     {% block content %}{% endblock %}
   </main>
+
+  <footer class="site-footer">
+    &copy; {{ current_year }} Maxank AI Gallery. All rights reserved.
+  </footer>
+
+  {% block scripts %}{% endblock %}
 </body>
 </html>
+

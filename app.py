@@ -1,3 +1,4 @@
+from datetime import datetime
 import os
 
 from flask import Flask
@@ -21,6 +22,10 @@ def create_app():
     @login_manager.user_loader
     def load_user(user_id):
         return User.query.get(int(user_id))
+
+    @app.context_processor
+    def inject_globals():
+        return {"current_year": datetime.utcnow().year}
 
     from routes.auth import bp as auth_bp
     from routes.admin import bp as admin_bp

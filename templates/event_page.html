@@ -6,9 +6,9 @@
 <div class="action-bar">
   <a class="btn" href="{{ url_for('guest.download_all', event_id=event.id) }}">⬇ Download Full Album ({{ photos|length }} photos)</a>
 
-  <form method="post" enctype="multipart/form-data" action="{{ url_for('guest.scan_face', event_id=event.id) }}" class="scan-form">
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('guest.scan_face', event_id=event.id) }}" class="scan-form" id="scan-form">
     <input type="file" name="selfie" accept="image/*" capture="user" required>
-    <button class="btn" type="submit">🙂 Scan My Face</button>
+    <button class="btn" type="submit" id="scan-btn"><span class="aperture" aria-hidden="true"></span> Scan My Face</button>
   </form>
 
   {% if matched_ids %}
@@ -28,10 +28,24 @@
   {% for p in photos %}
     {% if matched_ids is none or p.id in matched_ids %}
     <div class="photo-tile">
-      <img src="{{ url_for('guest.photo_thumb', photo_id=p.id) }}" loading="lazy" alt="{{ p.filename }}">
+      <img src="{{ url_for('guest.photo_thumb', photo_id=p.id) }}" loading="lazy" decoding="async" alt="{{ p.filename }}">
       <a class="btn-small" href="{{ url_for('guest.download_photo', photo_id=p.id) }}">Download</a>
     </div>
     {% endif %}
   {% endfor %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const scanForm = document.getElementById('scan-form');
+  const scanBtn = document.getElementById('scan-btn');
+  if (scanForm) {
+    scanForm.addEventListener('submit', () => {
+      scanBtn.classList.add('is-scanning');
+      scanBtn.disabled = true;
+      scanBtn.querySelector('span:last-child') || (scanBtn.innerHTML = scanBtn.innerHTML.replace('Scan My Face', 'Scanning…'));
+    });
+  }
+</script>
 {% endblock %}
