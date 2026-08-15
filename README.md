@@ -99,19 +99,23 @@ the second, your **database** needs to live outside the container:
 ## 4. Using the app
 
 **As admin:**
-- Log in with your admin credentials.
-- Create guest users (name, username, password) — you can change any user's
-  password later from the same dashboard.
-- Create an event: give it a name and paste the Drive folder link. Syncing
-  starts automatically in the background; refresh the dashboard to watch
+- Log in at `/login` with your admin credentials.
+- Create an event: give it a name, paste the Drive folder link, and set an **event code**
+  (e.g. `SEEDBALL26`) — this is what guests use to unlock this specific event's photos.
+  Syncing starts automatically in the background; refresh the dashboard to watch
   progress (`processed / total` photos).
+- The "Guests Who Joined" table shows phone numbers that have self-registered —
+  there's nothing to create manually; guests register themselves at `/join`.
 
 **As a guest:**
-- Log in, pick an event.
+- Go to `/join`, enter your 10-digit mobile number and the event code your host
+  shared with you. No password, no account setup.
+- This unlocks only that one event's photos for your session — a guest can't
+  browse or guess their way into a different event without its code.
 - "Download Full Album" streams a zip of every photo.
-- "Scan My Face" uploads a selfie (or use the device camera via the file
-  input's capture attribute on mobile) and shows only matching photos, with
-  per-photo download buttons and a "Download My Photos" zip button.
+- "Scan My Face" opens your live camera, capture a selfie, and it shows only
+  matching photos, with per-photo download buttons and a "Download My Photos"
+  zip button.
 
 ## Tuning match accuracy
 

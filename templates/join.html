@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Join Event{% endblock %}
+{% block content %}
+<div class="card centered-card join-card">
+  <div class="join-icon" aria-hidden="true">
+    <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <defs><linearGradient id="jg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#9333ea"/><stop offset="100%" stop-color="#22d3ee"/></linearGradient></defs>
+      <path d="M10 20V12a2 2 0 0 1 2-2h8" fill="none" stroke="url(#jg)" stroke-width="4" stroke-linecap="round"/>
+      <path d="M54 20V12a2 2 0 0 0-2-2h-8" fill="none" stroke="url(#jg)" stroke-width="4" stroke-linecap="round"/>
+      <path d="M10 44v8a2 2 0 0 0 2 2h8" fill="none" stroke="url(#jg)" stroke-width="4" stroke-linecap="round"/>
+      <path d="M54 44v8a2 2 0 0 1-2 2h-8" fill="none" stroke="url(#jg)" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="32" cy="32" r="8" fill="url(#jg)"/>
+    </svg>
+  </div>
+  <h1>Find Your Photos</h1>
+  <p class="small-text">Enter your mobile number and the event code your host shared with you.</p>
+  <form method="post">
+    <label>Mobile Number</label>
+    <input type="tel" name="phone" inputmode="numeric" pattern="\d{10}" maxlength="10" placeholder="10-digit number" required autofocus>
+    <label>Event Code</label>
+    <input type="text" name="event_code" placeholder="e.g. SEEDBALL26" required style="text-transform:uppercase">
+    <button type="submit" class="btn">Enter Event</button>
+  </form>
+  <p class="small-text" style="margin-top:20px;">
+    Are you the host? <a href="{{ url_for('auth.login') }}">Admin login</a>
+  </p>
+</div>
+{% endblock %}

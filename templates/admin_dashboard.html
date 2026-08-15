@@ -9,16 +9,24 @@
     <a class="btn" href="{{ url_for('admin.create_event') }}">+ New Event</a>
   </div>
   <div class="table-scroll"><table>
-    <tr><th>Name</th><th>Status</th><th>Photos</th><th>Actions</th></tr>
+    <tr><th>Name</th><th>Code</th><th>Status</th><th>Photos</th><th>Actions</th></tr>
     {% for e in events %}
     <tr>
       <td>{{ e.name }}</td>
+      <td>
+        {% if e.event_code %}
+          <span class="badge badge-ready">{{ e.event_code }}</span>
+        {% else %}
+          <span class="small-text">Not set</span>
+        {% endif %}
+      </td>
       <td>
         <span class="badge badge-{{ e.sync_status }}">{{ e.sync_status }}</span>
         <div class="small-text">{{ e.sync_message }}</div>
       </td>
       <td>{{ e.processed_photos }} / {{ e.total_photos }}</td>
       <td>
+        <a class="btn-small" href="{{ url_for('admin.edit_event_code', event_id=e.id) }}">Code</a>
         <form method="post" action="{{ url_for('admin.resync_event', event_id=e.id) }}" style="display:inline">
           <button class="btn-small" type="submit">Re-sync</button>
         </form>
@@ -29,33 +37,31 @@
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="4">No events yet.</td></tr>
+    <tr><td colspan="5">No events yet.</td></tr>
     {% endfor %}
   </table></div>
 </section>
 
 <section class="card">
   <div class="section-header">
-    <h2>Guest Users</h2>
-    <a class="btn" href="{{ url_for('admin.create_user') }}">+ New User</a>
+    <h2>Guests Who Joined</h2>
   </div>
+  <p class="small-text">Guests self-register with just their phone number + event code at /join — no accounts to create manually.</p>
   <div class="table-scroll"><table>
-    <tr><th>Name</th><th>Username</th><th>Phone</th><th>Actions</th></tr>
+    <tr><th>Phone</th><th>Joined</th><th>Actions</th></tr>
     {% for u in users %}
     <tr>
-      <td>{{ u.name }}</td>
-      <td>{{ u.username }}</td>
       <td>{{ u.phone or '—' }}</td>
+      <td>{{ u.created_at.strftime('%d %b %Y') if u.created_at else '—' }}</td>
       <td>
-        <a class="btn-small" href="{{ url_for('admin.edit_user', user_id=u.id) }}">Edit</a>
         <form method="post" action="{{ url_for('admin.delete_user', user_id=u.id) }}" style="display:inline"
-              onsubmit="return confirm('Delete this user?');">
+              onsubmit="return confirm('Remove this guest?');">
           <button class="btn-small btn-danger" type="submit">Delete</button>
         </form>
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="4">No guest users yet.</td></tr>
+    <tr><td colspan="3">No guests yet.</td></tr>
     {% endfor %}
   </table></div>
 </section>

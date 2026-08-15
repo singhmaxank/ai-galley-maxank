@@ -46,15 +46,24 @@ def create_app():
 def _migrate_add_missing_columns(app):
     """
     Lightweight migration for a small single-tenant app (no Alembic).
-    Safe to run every startup - IF NOT EXISTS makes it a no-op once applied.
+    Each statement is safe to run every startup - either IF NOT EXISTS makes
+    it a no-op, or (for DROP NOT NULL) re-running a constraint that's already
+    dropped is itself a harmless no-op in Postgres.
     """
     from sqlalchemy import text
+    statements = [
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20)",
+        "ALTER TABLE users ALTER COLUMN username DROP NOT NULL",
+        "ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL",
+        "ALTER TABLE events ADD COLUMN IF NOT EXISTS event_code VARCHAR(20)",
+    ]
     try:
         with db.engine.connect() as conn:
-            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20)"))
+            for stmt in statements:
+                conn.execute(text(stmt))
             conn.commit()
     except Exception as e:
-        print(f"[migrate] Skipped (likely SQLite, which doesn't support IF NOT EXISTS here): {e}")
+        print(f"[migrate] Skipped (likely SQLite, which doesn't support these statements): {e}")
 
 
 def _bootstrap_admin(app):

@@ -94,70 +94,7 @@ def dashboard():
     return render_template("admin_dashboard.html", users=users, events=events)
 
 
-# ---------- User management ----------
-
-@bp.route("/users/create", methods=["GET", "POST"])
-@login_required
-@admin_required
-def create_user():
-    if request.method == "POST":
-        name = request.form.get("name", "").strip()
-        username = request.form.get("username", "").strip()
-        phone = request.form.get("phone", "").strip() or None
-        password = request.form.get("password", "")
-
-        if not name or not username or not password:
-            flash("Name, username, and password are required.", "error")
-        elif User.query.filter_by(username=username).first():
-            flash("That username is already taken.", "error")
-        elif phone and User.query.filter_by(phone=phone).first():
-            flash("That phone number is already in use.", "error")
-        else:
-            user = User(name=name, username=username, phone=phone, role="guest")
-            user.set_password(password)
-            db.session.add(user)
-            db.session.commit()
-            flash(f"Guest account created for {name}.", "success")
-            return redirect(url_for("admin.dashboard"))
-
-    return render_template("admin_create_user.html")
-
-
-@bp.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
-@login_required
-@admin_required
-def edit_user(user_id):
-    user = User.query.get_or_404(user_id)
-
-    if request.method == "POST":
-        name = request.form.get("name", "").strip()
-        username = request.form.get("username", "").strip()
-        phone = request.form.get("phone", "").strip() or None
-        new_password = request.form.get("password", "").strip()
-
-        duplicate_username = User.query.filter(User.username == username, User.id != user.id).first()
-        duplicate_phone = phone and User.query.filter(User.phone == phone, User.id != user.id).first()
-
-        if not name or not username:
-            flash("Name and username are required.", "error")
-        elif duplicate_username:
-            flash("That username is already taken by another user.", "error")
-        elif duplicate_phone:
-            flash("That phone number is already in use by another user.", "error")
-        elif new_password and len(new_password) < 4:
-            flash("Password must be at least 4 characters.", "error")
-        else:
-            user.name = name
-            user.username = username
-            user.phone = phone
-            if new_password:
-                user.set_password(new_password)
-            db.session.commit()
-            flash(f"Updated {user.name}.", "success")
-            return redirect(url_for("admin.dashboard"))
-
-    return render_template("admin_edit_user.html", user=user)
-
+# ---------- Guests (self-registered via /join, no admin-managed passwords) ----------
 
 @bp.route("/users/<int:user_id>/delete", methods=["POST"])
 @login_required
@@ -167,7 +104,7 @@ def delete_user(user_id):
     if user.role != "admin":
         db.session.delete(user)
         db.session.commit()
-        flash("User deleted.", "success")
+        flash("Guest removed.", "success")
     return redirect(url_for("admin.dashboard"))
 
 
@@ -180,9 +117,14 @@ def create_event():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         drive_link = request.form.get("drive_link", "").strip()
+        event_code = request.form.get("event_code", "").strip().upper()
 
-        if not name or not drive_link:
-            flash("Event name and Google Drive folder link are required.", "error")
+        if not name or not drive_link or not event_code:
+            flash("Event name, Drive folder link, and event code are all required.", "error")
+            return render_template("admin_create_event.html")
+
+        if Event.query.filter_by(event_code=event_code).first():
+            flash("That event code is already in use by another event.", "error")
             return render_template("admin_create_event.html")
 
         folder_id = google_drive.extract_folder_id(drive_link)
@@ -190,6 +132,7 @@ def create_event():
             name=name,
             drive_folder_link=drive_link,
             drive_folder_id=folder_id,
+            event_code=event_code,
             created_by=current_user.id,
         )
         db.session.add(event)
@@ -198,10 +141,31 @@ def create_event():
         # kick off background download + face-processing immediately
         tasks.sync_event_async(current_app._get_current_object(), event.id)
 
-        flash(f"Event '{name}' created. Photo sync started in the background.", "success")
+        flash(f"Event '{name}' created with code {event_code}. Photo sync started in the background.", "success")
         return redirect(url_for("admin.dashboard"))
 
     return render_template("admin_create_event.html")
+
+
+@bp.route("/events/<int:event_id>/edit-code", methods=["GET", "POST"])
+@login_required
+@admin_required
+def edit_event_code(event_id):
+    event = Event.query.get_or_404(event_id)
+
+    if request.method == "POST":
+        new_code = request.form.get("event_code", "").strip().upper()
+        if not new_code:
+            flash("Event code cannot be empty.", "error")
+        elif Event.query.filter(Event.event_code == new_code, Event.id != event.id).first():
+            flash("That event code is already in use by another event.", "error")
+        else:
+            event.event_code = new_code
+            db.session.commit()
+            flash(f"Event code updated to {new_code}.", "success")
+            return redirect(url_for("admin.dashboard"))
+
+    return render_template("admin_edit_event_code.html", event=event)
 
 
 @bp.route("/events/<int:event_id>/resync", methods=["POST"])

@@ -12,9 +12,9 @@ class User(UserMixin, db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
-    username = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    username = db.Column(db.String(80), unique=True, nullable=True, index=True)
     phone = db.Column(db.String(20), unique=True, nullable=True, index=True)
-    password_hash = db.Column(db.String(255), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=True)
     role = db.Column(db.String(20), nullable=False, default="guest")  # 'admin' or 'guest'
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -22,6 +22,8 @@ class User(UserMixin, db.Model):
         self.password_hash = generate_password_hash(password)
 
     def check_password(self, password):
+        if not self.password_hash:
+            return False
         return check_password_hash(self.password_hash, password)
 
     @property
@@ -36,6 +38,7 @@ class Event(db.Model):
     name = db.Column(db.String(200), nullable=False)
     drive_folder_link = db.Column(db.String(500), nullable=False)
     drive_folder_id = db.Column(db.String(200), nullable=False)
+    event_code = db.Column(db.String(20), unique=True, nullable=True, index=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 

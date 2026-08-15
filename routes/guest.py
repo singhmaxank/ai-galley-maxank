@@ -59,19 +59,38 @@ def _ensure_local_file(photo):
     except Exception:
         return False
 
+
+def _guest_can_access(event_id):
+    """
+    A guest's login only unlocks the single event whose code they entered
+    (session['active_event_id']). Admins can view any event. This stops a
+    guest from just guessing another event's URL to see its photos.
+    """
+    if current_user.is_admin:
+        return True
+    return session.get("active_event_id") == event_id
+
+
 bp = Blueprint("guest", __name__)
 
 
 @bp.route("/")
 @login_required
 def dashboard():
-    events = Event.query.filter_by(sync_status="ready").order_by(Event.created_at.desc()).all()
-    return render_template("guest_dashboard.html", events=events)
+    """Redirect to whichever event the current login session is scoped to."""
+    if current_user.is_admin:
+        return redirect(url_for("admin.dashboard"))
+    event_id = session.get("active_event_id")
+    if event_id:
+        return redirect(url_for("guest.event_page", event_id=event_id))
+    return redirect(url_for("auth.join"))
 
 
 @bp.route("/events/<int:event_id>")
 @login_required
 def event_page(event_id):
+    if not _guest_can_access(event_id):
+        abort(403)
     event = Event.query.get_or_404(event_id)
     photos = Photo.query.filter_by(event_id=event.id).all()
     return render_template("event_page.html", event=event, photos=photos, matched_ids=None)
@@ -82,6 +101,8 @@ def event_page(event_id):
 @bp.route("/events/<int:event_id>/download-all")
 @login_required
 def download_all(event_id):
+    if not _guest_can_access(event_id):
+        abort(403)
     event = Event.query.get_or_404(event_id)
     photos = Photo.query.filter_by(event_id=event.id).all()
     return _stream_zip_of_photos(photos, f"{event.name}_full_album")
@@ -93,6 +114,8 @@ def download_all(event_id):
 @login_required
 def download_photo(photo_id):
     photo = Photo.query.get_or_404(photo_id)
+    if not _guest_can_access(photo.event_id):
+        abort(403)
     if not _ensure_local_file(photo):
         abort(404)
     return send_file(photo.local_path, as_attachment=True, download_name=photo.filename)
@@ -102,6 +125,8 @@ def download_photo(photo_id):
 @login_required
 def photo_thumb(photo_id):
     photo = Photo.query.get_or_404(photo_id)
+    if not _guest_can_access(photo.event_id):
+        abort(403)
     path = photo.thumbnail_path or photo.local_path
     if not os.path.exists(path):
         if not _ensure_local_file(photo):
@@ -115,11 +140,13 @@ def photo_thumb(photo_id):
 @bp.route("/events/<int:event_id>/scan-face", methods=["POST"])
 @login_required
 def scan_face(event_id):
+    if not _guest_can_access(event_id):
+        abort(403)
     event = Event.query.get_or_404(event_id)
 
     selfie = request.files.get("selfie")
     if not selfie or selfie.filename == "":
-        flash("Please choose or capture a selfie photo.", "error")
+        flash("Please capture a selfie photo first.", "error")
         return redirect(url_for("guest.event_page", event_id=event_id))
 
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
@@ -150,6 +177,8 @@ def scan_face(event_id):
 @bp.route("/events/<int:event_id>/download-matches")
 @login_required
 def download_matches(event_id):
+    if not _guest_can_access(event_id):
+        abort(403)
     event = Event.query.get_or_404(event_id)
     matched_ids = session.get(f"matches_event_{event_id}")
     if not matched_ids:

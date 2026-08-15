@@ -88,7 +88,7 @@ body {
   align-items: center;
   gap: 8px;
 }
-.navbar .brand .aperture-mini { width: 20px; height: 20px; }
+.navbar .brand .brand-mark { width: 20px; height: 20px; }
 .nav-user { color: var(--text-muted); font-family: var(--font-mono); font-size: 0.82rem; }
 
 .theme-toggle {
@@ -324,3 +324,8 @@ a:focus-visible, button:focus-visible, input:focus-visible {
   content-visibility: auto;
   contain-intrinsic-size: 220px 190px;
 }
+
+/* ---------- Join page ---------- */
+.join-card { text-align: center; }
+.join-icon { width: 56px; height: 56px; margin: 0 auto 12px; }
+.join-card form { text-align: left; }

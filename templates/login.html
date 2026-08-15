@@ -1,14 +1,17 @@
 {% extends "base.html" %}
-{% block title %}Login{% endblock %}
+{% block title %}Admin Login{% endblock %}
 {% block content %}
 <div class="card centered-card">
-  <h1>Sign in</h1>
+  <h1>Admin Login</h1>
   <form method="post">
-    <label>Username or Phone Number</label>
+    <label>Username</label>
     <input type="text" name="username" required autofocus>
     <label>Password</label>
     <input type="password" name="password" required>
     <button type="submit">Log in</button>
   </form>
+  <p class="small-text" style="margin-top:20px;">
+    Looking for your event photos? <a href="{{ url_for('auth.join') }}">Enter here</a>
+  </p>
 </div>
 {% endblock %}
