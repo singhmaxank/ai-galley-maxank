@@ -1,6 +1,6 @@
 import os
 import tempfile
-import time
+import threading
 import zipfile
 
 from flask import (
@@ -13,6 +13,33 @@ from sqlalchemy.orm import selectinload
 from models import Event, Photo, FaceEmbedding
 import face_utils
 import google_drive
+
+# In-process cache of (event_id -> (processed_photos_count, [(photo_id, [vectors])])).
+# Keyed on processed_photos so a re-sync (which changes that count) automatically
+# invalidates it - no manual cache-busting needed. Saves a DB round trip on every
+# scan after the first, which matters a lot when many guests scan back-to-back
+# at the same event.
+_embeddings_cache = {}
+_cache_lock = threading.Lock()
+
+
+def _get_photo_embeddings(event):
+    with _cache_lock:
+        cached = _embeddings_cache.get(event.id)
+        if cached and cached[0] == event.processed_photos:
+            return cached[1]
+
+    photos = (
+        Photo.query.options(selectinload(Photo.embeddings))
+        .filter_by(event_id=event.id)
+        .all()
+    )
+    photo_embeddings = [(p.id, [fe.vector for fe in p.embeddings]) for p in photos]
+
+    with _cache_lock:
+        _embeddings_cache[event.id] = (event.processed_photos, photo_embeddings)
+
+    return photo_embeddings
 
 
 def _ensure_local_file(photo):
@@ -105,18 +132,10 @@ def scan_face(event_id):
         os.remove(tmp_path)
 
     if selfie_encoding is None:
-        flash("No face detected in that photo. Try a clearer, front-facing selfie.", "error")
+        flash("No face detected in that photo. Try a clearer, front-facing selfie with good lighting.", "error")
         return redirect(url_for("guest.event_page", event_id=event_id))
 
-    # Single bulk query (with embeddings eager-loaded) instead of one query
-    # PER photo - this was the actual cause of "scan takes forever": 223
-    # photos meant 223+ separate round trips to Postgres over the pooler.
-    photos = (
-        Photo.query.options(selectinload(Photo.embeddings))
-        .filter_by(event_id=event.id)
-        .all()
-    )
-    photo_embeddings = [(p.id, [fe.vector for fe in p.embeddings]) for p in photos]
+    photo_embeddings = _get_photo_embeddings(event)
 
     tolerance = current_app.config["FACE_MATCH_TOLERANCE"]
     matched_ids = face_utils.find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance)
@@ -124,6 +143,7 @@ def scan_face(event_id):
     # remember the match for this session so "download all matches" works too
     session[f"matches_event_{event_id}"] = list(matched_ids)
 
+    photos = Photo.query.filter_by(event_id=event.id).all()
     return render_template("event_page.html", event=event, photos=photos, matched_ids=matched_ids)
 
 

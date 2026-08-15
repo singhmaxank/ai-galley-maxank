@@ -14,6 +14,9 @@ from PIL import Image, ImageOps
 # on both memory use and speed - a 4000x3000 phone photo has ~25x more pixels
 # to scan than one capped at 1280px, for no real accuracy loss on group photos.
 MAX_DETECTION_DIM = 1280
+# The selfie only needs to find ONE close-up face, so it can use a smaller cap
+# than group photos for a faster scan without hurting match accuracy.
+SELFIE_DETECTION_DIM = 800
 
 
 def _load_resized_array(image_path: str, max_dim: int = MAX_DETECTION_DIM):
@@ -47,7 +50,7 @@ def encode_faces_in_image(image_path: str):
 
 def encode_selfie(image_path: str):
     """Returns a single encoding for the most prominent face in a selfie, or None."""
-    image = _load_resized_array(image_path)
+    image = _load_resized_array(image_path, max_dim=SELFIE_DETECTION_DIM)
     locations = face_recognition.face_locations(image, model="hog")
     if not locations:
         del image
@@ -58,7 +61,12 @@ def encode_selfie(image_path: str):
         return (bottom - top) * (right - left)
 
     locations = sorted(locations, key=area, reverse=True)
-    encodings = face_recognition.face_encodings(image, known_face_locations=[locations[0]])
+    # A couple of extra re-sampling passes (num_jitters) on this one face
+    # meaningfully improves match accuracy for barely any extra time, since
+    # it's a single small image rather than a whole group photo.
+    encodings = face_recognition.face_encodings(
+        image, known_face_locations=[locations[0]], num_jitters=2
+    )
     del image
     return encodings[0] if encodings else None
 
@@ -68,13 +76,27 @@ def find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance=0.5):
     photo_embeddings: list of (photo_id, [vectors...]) pairs, one entry per photo,
         since a single photo can contain multiple faces/embeddings.
     Returns a set of photo_ids where at least one face matches the selfie.
+
+    Implementation note: flattens every face embedding across every photo into
+    one matrix and does a single vectorized distance computation, instead of
+    looping per-photo and calling face_distance repeatedly. This is
+    meaningfully faster once an event has a few hundred photos.
     """
-    matched_ids = set()
+    all_vectors = []
+    owner_photo_ids = []
     for photo_id, vectors in photo_embeddings:
-        if not vectors:
-            continue
-        known = np.array(vectors)
-        distances = face_recognition.face_distance(known, selfie_encoding)
-        if len(distances) and distances.min() <= tolerance:
+        for v in vectors:
+            all_vectors.append(v)
+            owner_photo_ids.append(photo_id)
+
+    if not all_vectors:
+        return set()
+
+    known = np.array(all_vectors)
+    distances = face_recognition.face_distance(known, selfie_encoding)
+
+    matched_ids = set()
+    for photo_id, dist in zip(owner_photo_ids, distances):
+        if dist <= tolerance:
             matched_ids.add(photo_id)
     return matched_ids

@@ -4,10 +4,10 @@
 <h1>{{ event.name }}</h1>
 
 <div class="action-bar">
-  <a class="btn" href="{{ url_for('guest.download_all', event_id=event.id) }}">⬇ Download Full Album ({{ photos|length }} photos)</a>
+  <a class="btn" id="download-all-btn" href="{{ url_for('guest.download_all', event_id=event.id) }}">⬇ Download Full Album ({{ photos|length }} photos)</a>
 
   {% if matched_ids %}
-    <a class="btn btn-accent" href="{{ url_for('guest.download_matches', event_id=event.id) }}">
+    <a class="btn btn-accent" id="download-matches-btn" href="{{ url_for('guest.download_matches', event_id=event.id) }}">
       ⬇ Download My {{ matched_ids|length }} Photos
     </a>
   {% endif %}
@@ -95,10 +95,15 @@
 
     canvas.toBlob((blob) => {
       if (!blob) return;
-      const file = new File([blob], 'selfie.jpg', { type: 'image/jpeg' });
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      selfieInput.files = dt.files;
+      try {
+        const file = new File([blob], 'selfie.jpg', { type: 'image/jpeg' });
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        selfieInput.files = dt.files;
+      } catch (err) {
+        showError('Your browser could not attach the captured photo. Please try Chrome or Safari on a recent device.');
+        return;
+      }
 
       preview.src = URL.createObjectURL(blob);
       preview.style.display = 'block';
@@ -124,11 +129,16 @@
   });
 
   const scanForm = document.getElementById('scan-form');
+  const loader = document.getElementById('global-loader');
   if (scanForm) {
     scanForm.addEventListener('submit', () => {
       scanBtn.classList.add('is-scanning');
       scanBtn.disabled = true;
       scanBtn.innerHTML = '<span class="aperture" aria-hidden="true"></span> Scanning…';
+      if (loader) {
+        document.getElementById('global-loader-text').textContent = 'Finding your photos…';
+        loader.classList.add('is-visible');
+      }
     });
   }
 
@@ -137,6 +147,32 @@
   } else {
     showError('Your browser does not support camera access. Please try a different browser.');
   }
+
+  // Fade thumbnails in as they finish loading instead of popping in raggedly,
+  // and mark ones that are already cached/loaded (common on repeat visits).
+  document.querySelectorAll('.photo-tile img').forEach((img) => {
+    if (img.complete) {
+      img.classList.add('is-loaded');
+    } else {
+      img.addEventListener('load', () => img.classList.add('is-loaded'));
+      img.addEventListener('error', () => img.classList.add('is-loaded'));
+    }
+  });
+
+  // Downloads (especially "full album") can take a moment to zip server-side
+  // before the browser's save dialog appears - show brief feedback so it
+  // doesn't look like the click did nothing.
+  function wireDownloadLoader(id, text) {
+    const el = document.getElementById(id);
+    if (!el || !loader) return;
+    el.addEventListener('click', () => {
+      document.getElementById('global-loader-text').textContent = text;
+      loader.classList.add('is-visible');
+      setTimeout(() => loader.classList.remove('is-visible'), 2500);
+    });
+  }
+  wireDownloadLoader('download-all-btn', 'Preparing your full album…');
+  wireDownloadLoader('download-matches-btn', 'Preparing your photos…');
 })();
 </script>
 {% endblock %}
