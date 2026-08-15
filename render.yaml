@@ -2,12 +2,11 @@ services:
   - type: web
     name: photo-gallery-app
     env: docker
-    plan: standard   # dlib build + face matching needs more than the free 512MB tier
+    plan: free   # dlib-bin needs no compile, so this now fits the free tier's build memory
     autoDeploy: true
-    disk:
-      name: gallery-storage
-      mountPath: /app/drive_cache
-      sizeGB: 20
+    # NOTE: free plan has no persistent disk. DATABASE_URL below must point to an
+    # external free Postgres (Neon.tech or Supabase) so users/events/embeddings
+    # survive restarts and spin-downs. See README "Free tier setup" section.
     envVars:
       - key: SECRET_KEY
         generateValue: true
@@ -18,4 +17,4 @@ services:
       - key: GOOGLE_SERVICE_ACCOUNT_JSON
         sync: false
       - key: DATABASE_URL
-        value: sqlite:////app/instance/gallery.db
+        sync: false

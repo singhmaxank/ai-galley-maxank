@@ -52,24 +52,49 @@ account using `ADMIN_USERNAME` / `ADMIN_PASSWORD` from your env.
 > On Mac: `brew install cmake`. On Ubuntu: `sudo apt install cmake build-essential`.
 > On Windows, it's easiest to develop inside WSL or just test via Docker.
 
-## 3. Deploy to Render
+## 3. Deploy to Render (free tier)
 
-This repo includes a `Dockerfile` (required — `dlib` needs build tools that
-Render's plain Python buildpack doesn't provide) and a `render.yaml`.
+This repo uses `dlib-bin` (a prebuilt-wheel version of dlib), so it no longer
+needs a compiler or 6-8GB of build RAM — it fits Render's free plan.
 
-1. Push this project to a GitHub repo.
-2. On Render: **New → Blueprint**, point it at your repo. It will read
-   `render.yaml` automatically.
-3. Set the secret env vars in the Render dashboard (they're marked
-   `sync: false` in render.yaml so Render will prompt you):
+**Free tier has two real constraints to work around:**
+- No persistent disk → local files and SQLite get wiped on every restart/spin-down.
+- The service spins down after 15 minutes idle, then cold-starts on the next visit.
+
+The code already handles the first one (photo files are re-fetched from Drive
+on demand if missing — see `_ensure_local_file` in `routes/guest.py`). For
+the second, your **database** needs to live outside the container:
+
+### Free tier setup
+1. Create a free Postgres database at [neon.tech](https://neon.tech) or
+   [supabase.com](https://supabase.com) (either works fine for this scale).
+   Copy its connection string — it looks like:
+   `postgresql://user:password@host/dbname?sslmode=require`
+2. Push this project to a GitHub repo.
+3. On Render: **New → Blueprint**, point it at your repo (reads `render.yaml`).
+4. Set these env vars when prompted:
    - `ADMIN_PASSWORD`
    - `GOOGLE_SERVICE_ACCOUNT_JSON`
-4. The `disk` block in `render.yaml` mounts a persistent volume at
-   `/app/drive_cache` so downloaded photos survive restarts/deploys — Render's
-   filesystem is otherwise ephemeral.
-5. Use at least the **Standard** plan. Face detection is CPU/RAM hungry, and
-   the free tier (512MB RAM, shared CPU) will be too slow/unstable for
-   500–3000 photos per event.
+   - `DATABASE_URL` → paste your Neon/Supabase connection string here
+5. Deploy. Because there's no compile step anymore, this build should take a
+   couple of minutes instead of timing out or OOMing.
+
+### What to expect on free tier
+- **Cold starts**: the first request after 15 min idle takes ~30-60s while
+  the container spins back up. Photo bytes are re-downloaded from Drive
+  automatically the first time each one is requested after a cold start (a
+  bit slower on that first request, instant after).
+- **Face embeddings survive restarts** since they're in your external
+  Postgres, not local disk — so guests never need to be re-scanned or
+  re-synced after a spin-down.
+- **RAM**: free tier gives 512MB at runtime. Processing one selfie or one
+  event photo at a time comfortably fits; just don't expect it to handle many
+  simultaneous face scans at once — it'll queue rather than crash, but will
+  feel slow under real concurrent load.
+- If this becomes a real bottleneck (e.g. a big live event with lots of
+  guests scanning at the same time), upgrading to the **Starter** paid plan
+  removes the spin-down and gives more consistent RAM — everything else in
+  the code stays the same.
 
 ## 4. Using the app
 

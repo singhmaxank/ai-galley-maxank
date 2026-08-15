@@ -1,16 +1,10 @@
 FROM python:3.11-slim
 
-# System deps needed to build dlib (used by face_recognition)
+# dlib-bin ships prebuilt wheels, so we only need lightweight runtime libs
+# (no compiler/cmake/boost needed anymore - this is what was blowing past 8GB RAM)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    cmake \
-    libopenblas-dev \
-    liblapack-dev \
-    libx11-dev \
-    libgtk-3-dev \
-    libboost-python-dev \
-    libboost-all-dev \
-    wget \
+    libopenblas0 \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

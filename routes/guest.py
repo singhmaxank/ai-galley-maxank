@@ -10,6 +10,25 @@ from flask_login import login_required, current_user
 
 from models import Event, Photo, FaceEmbedding
 import face_utils
+import google_drive
+
+
+def _ensure_local_file(photo):
+    """
+    Free-tier hosting has no persistent disk, so cached files can vanish on
+    restart/spin-down. If a photo's local file is missing, re-download it
+    from Drive on demand using the ID we already have stored. Embeddings are
+    kept in the database, so this doesn't require re-running face detection.
+    """
+    if os.path.exists(photo.local_path):
+        return True
+    try:
+        service = google_drive.get_drive_service(current_app.config["GOOGLE_SERVICE_ACCOUNT_JSON"])
+        os.makedirs(os.path.dirname(photo.local_path), exist_ok=True)
+        google_drive.download_file(service, photo.drive_file_id, photo.local_path)
+        return True
+    except Exception:
+        return False
 
 bp = Blueprint("guest", __name__)
 
@@ -45,7 +64,7 @@ def download_all(event_id):
 @login_required
 def download_photo(photo_id):
     photo = Photo.query.get_or_404(photo_id)
-    if not os.path.exists(photo.local_path):
+    if not _ensure_local_file(photo):
         abort(404)
     return send_file(photo.local_path, as_attachment=True, download_name=photo.filename)
 
@@ -56,7 +75,9 @@ def photo_thumb(photo_id):
     photo = Photo.query.get_or_404(photo_id)
     path = photo.thumbnail_path or photo.local_path
     if not os.path.exists(path):
-        abort(404)
+        if not _ensure_local_file(photo):
+            abort(404)
+        path = photo.local_path
     return send_file(path)
 
 
@@ -125,7 +146,7 @@ def _stream_zip_of_photos(photos, zip_basename):
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zf:
         for photo in photos:
-            if os.path.exists(photo.local_path):
+            if _ensure_local_file(photo):
                 zf.write(photo.local_path, arcname=photo.filename)
 
     return send_file(
