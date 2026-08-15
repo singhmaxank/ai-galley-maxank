@@ -21,4 +21,4 @@ RUN mkdir -p /app/drive_cache /app/instance
 ENV PORT=10000
 EXPOSE 10000
 
-CMD ["gunicorn", "-w", "1", "-k", "gthread", "--threads", "8", "-t", "300", "--max-requests", "200", "--max-requests-jitter", "20", "-b", "0.0.0.0:10000", "app:app"]
+CMD ["gunicorn", "-w", "1", "-k", "gthread", "--threads", "4", "-t", "300", "--max-requests", "200", "--max-requests-jitter", "20", "-b", "0.0.0.0:10000", "app:app"]

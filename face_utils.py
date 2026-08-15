@@ -6,6 +6,8 @@ Guest-facing matching just compares one new selfie encoding against the pre-comp
 list, which is fast even for a few thousand photos.
 """
 
+import threading
+
 import numpy as np
 import face_recognition
 from PIL import Image, ImageOps
@@ -18,6 +20,15 @@ MAX_DETECTION_DIM = 1280
 # The selfie only needs to find ONE close-up face, so it can use a smaller cap
 # than group photos for a faster scan without hurting match accuracy.
 SELFIE_DETECTION_DIM = 800
+
+# Hard cap on how many image-decode/face-detection operations can run at the
+# SAME TIME across the whole process, regardless of how many gunicorn threads
+# or concurrent requests there are. This is what actually protects a 512MB
+# instance: 8 threads all decoding full-size photos simultaneously (backfill,
+# sync, and a guest's face scan overlapping) is exactly what blew past the
+# memory limit last time. Everything still runs, just one/two at a time
+# instead of all at once.
+_processing_semaphore = threading.Semaphore(2)
 
 
 def _load_resized_array(image_path: str, max_dim: int = MAX_DETECTION_DIM):
@@ -32,48 +43,51 @@ def _load_resized_array(image_path: str, max_dim: int = MAX_DETECTION_DIM):
 def make_thumbnail_bytes(src_path: str, max_size=(420, 420), quality=78):
     """Returns JPEG thumbnail bytes (for storing in the DB) - see note in
     models.Photo.thumbnail_data on why thumbnails live in Postgres, not disk."""
-    with Image.open(src_path) as img:
-        img = ImageOps.exif_transpose(img)
-        img = img.convert("RGB")
-        img.thumbnail(max_size, Image.LANCZOS)
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=quality, optimize=True)
-        return buf.getvalue()
+    with _processing_semaphore:
+        with Image.open(src_path) as img:
+            img = ImageOps.exif_transpose(img)
+            img = img.convert("RGB")
+            img.thumbnail(max_size, Image.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=quality, optimize=True)
+            return buf.getvalue()
 
 
 def encode_faces_in_image(image_path: str):
     """Returns a list of 128-d numpy encodings, one per face found in the image."""
-    image = _load_resized_array(image_path)
-    face_locations = face_recognition.face_locations(image, model="hog")
-    if not face_locations:
+    with _processing_semaphore:
+        image = _load_resized_array(image_path)
+        face_locations = face_recognition.face_locations(image, model="hog")
+        if not face_locations:
+            del image
+            return []
+        encodings = face_recognition.face_encodings(image, known_face_locations=face_locations)
         del image
-        return []
-    encodings = face_recognition.face_encodings(image, known_face_locations=face_locations)
-    del image
-    return encodings
+        return encodings
 
 
 def encode_selfie(image_path: str):
     """Returns a single encoding for the most prominent face in a selfie, or None."""
-    image = _load_resized_array(image_path, max_dim=SELFIE_DETECTION_DIM)
-    locations = face_recognition.face_locations(image, model="hog")
-    if not locations:
+    with _processing_semaphore:
+        image = _load_resized_array(image_path, max_dim=SELFIE_DETECTION_DIM)
+        locations = face_recognition.face_locations(image, model="hog")
+        if not locations:
+            del image
+            return None
+
+        def area(loc):
+            top, right, bottom, left = loc
+            return (bottom - top) * (right - left)
+
+        locations = sorted(locations, key=area, reverse=True)
+        # A couple of extra re-sampling passes (num_jitters) on this one face
+        # meaningfully improves match accuracy for barely any extra time, since
+        # it's a single small image rather than a whole group photo.
+        encodings = face_recognition.face_encodings(
+            image, known_face_locations=[locations[0]], num_jitters=2
+        )
         del image
-        return None
-
-    def area(loc):
-        top, right, bottom, left = loc
-        return (bottom - top) * (right - left)
-
-    locations = sorted(locations, key=area, reverse=True)
-    # A couple of extra re-sampling passes (num_jitters) on this one face
-    # meaningfully improves match accuracy for barely any extra time, since
-    # it's a single small image rather than a whole group photo.
-    encodings = face_recognition.face_encodings(
-        image, known_face_locations=[locations[0]], num_jitters=2
-    )
-    del image
-    return encodings[0] if encodings else None
+        return encodings[0] if encodings else None
 
 
 def find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance=0.5):

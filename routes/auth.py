@@ -80,5 +80,5 @@ def login():
 @login_required
 def logout():
     logout_user()
-    session.pop("active_event_id", None)
+    session.clear()  # full clean slate, not just the one key - avoids any stale leftover session state
     return redirect(url_for("auth.join"))

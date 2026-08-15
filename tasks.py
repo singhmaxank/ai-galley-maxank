@@ -17,6 +17,13 @@ COMMIT_BATCH_SIZE = 5
 # over a multi-hundred-photo sync on a memory-constrained free-tier instance.
 GC_EVERY = 15
 
+# Only ONE sync (initial or re-sync, any event) runs at a time. Two syncs
+# running concurrently - e.g. a double-clicked "Re-sync" button, or syncing
+# two events back to back before the first finishes - was a real contributor
+# to the memory crash: each one independently downloading and decoding
+# full-size photos at the same time. A second sync request now just waits.
+_sync_lock = threading.Lock()
+
 
 def sync_event_async(app, event_id):
     """Kicks off sync in a background thread so the admin's HTTP request returns instantly."""
@@ -25,6 +32,21 @@ def sync_event_async(app, event_id):
 
 
 def _sync_event(app, event_id):
+    with app.app_context():
+        event = Event.query.get(event_id)
+        if not event:
+            return
+
+        if _sync_lock.locked():
+            event.sync_status = "syncing"
+            event.sync_message = "Waiting for another sync in progress to finish..."
+            db.session.commit()
+
+        with _sync_lock:
+            _do_sync(app, event_id)
+
+
+def _do_sync(app, event_id):
     with app.app_context():
         event = Event.query.get(event_id)
         if not event:

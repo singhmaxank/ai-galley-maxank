@@ -27,6 +27,24 @@ def create_app():
     def inject_globals():
         return {"current_year": datetime.utcnow().year}
 
+    @app.after_request
+    def add_no_cache_headers(response):
+        """
+        Every page here is personalized (event photos, admin data, session
+        state) - nothing should ever be served from the browser's back/forward
+        cache. Without this, hitting Back after logging out can show a stale
+        cached copy of the logged-in page even though the session was cleared
+        correctly server-side, which looks exactly like "logout doesn't work".
+
+        Exception: routes that deliberately set their own Cache-Control (like
+        photo thumbnails, which are cached hard on purpose for speed) are left
+        alone - this only fills in the default for everything else.
+        """
+        if "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
     from routes.auth import bp as auth_bp
     from routes.admin import bp as admin_bp
     from routes.guest import bp as guest_bp
