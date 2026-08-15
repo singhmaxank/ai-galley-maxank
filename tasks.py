@@ -45,15 +45,35 @@ def _sync_event(app, event_id):
 
             event_dir = os.path.join(app.config["CACHE_DIR"], f"event_{event.id}")
             os.makedirs(event_dir, exist_ok=True)
-            thumb_dir = os.path.join(event_dir, "thumbs")
-            os.makedirs(thumb_dir, exist_ok=True)
 
-            existing_ids = {p.drive_file_id for p in event.photos}
+            existing_photos_by_drive_id = {p.drive_file_id: p for p in event.photos}
             since_commit = 0
 
             for i, f in enumerate(files, start=1):
-                if f["id"] in existing_ids:
+                existing = existing_photos_by_drive_id.get(f["id"])
+
+                if existing:
+                    # Already synced before. Backfill a thumbnail if this
+                    # photo predates thumbnail_data being stored in the DB -
+                    # cheap (no face detection re-run), fixes old events like
+                    # ones synced before this change without a full re-sync.
+                    if not existing.thumbnail_data:
+                        try:
+                            tmp_path = os.path.join(event_dir, "_backfill_" + f["id"])
+                            if os.path.exists(existing.local_path):
+                                tmp_path = existing.local_path
+                            else:
+                                google_drive.download_file(service, f["id"], tmp_path)
+                            existing.thumbnail_data = face_utils.make_thumbnail_bytes(tmp_path)
+                            if tmp_path != existing.local_path and os.path.exists(tmp_path):
+                                os.remove(tmp_path)
+                        except Exception:
+                            pass
                     event.processed_photos += 1
+                    since_commit += 1
+                    if since_commit >= COMMIT_BATCH_SIZE or i == len(files):
+                        db.session.commit()
+                        since_commit = 0
                     continue
 
                 # Wrap each photo independently so one bad file (corrupt
@@ -62,18 +82,18 @@ def _sync_event(app, event_id):
                     local_path = os.path.join(event_dir, f["id"] + "_" + f["name"])
                     google_drive.download_file(service, f["id"], local_path)
 
-                    thumb_path = os.path.join(thumb_dir, f["id"] + ".jpg")
+                    thumb_bytes = None
                     try:
-                        face_utils.make_thumbnail(local_path, thumb_path)
+                        thumb_bytes = face_utils.make_thumbnail_bytes(local_path)
                     except Exception:
-                        thumb_path = None
+                        pass
 
                     photo = Photo(
                         event_id=event.id,
                         drive_file_id=f["id"],
                         filename=f["name"],
                         local_path=local_path,
-                        thumbnail_path=thumb_path,
+                        thumbnail_data=thumb_bytes,
                     )
                     db.session.add(photo)
                     db.session.flush()  # get photo.id without a full round trip

@@ -147,25 +147,30 @@ def create_event():
     return render_template("admin_create_event.html")
 
 
-@bp.route("/events/<int:event_id>/edit-code", methods=["GET", "POST"])
+@bp.route("/events/<int:event_id>/edit", methods=["GET", "POST"])
 @login_required
 @admin_required
-def edit_event_code(event_id):
+def edit_event(event_id):
     event = Event.query.get_or_404(event_id)
 
     if request.method == "POST":
+        new_name = request.form.get("name", "").strip()
         new_code = request.form.get("event_code", "").strip().upper()
-        if not new_code:
+
+        if not new_name:
+            flash("Event name cannot be empty.", "error")
+        elif not new_code:
             flash("Event code cannot be empty.", "error")
         elif Event.query.filter(Event.event_code == new_code, Event.id != event.id).first():
             flash("That event code is already in use by another event.", "error")
         else:
+            event.name = new_name
             event.event_code = new_code
             db.session.commit()
-            flash(f"Event code updated to {new_code}.", "success")
+            flash(f"Updated '{event.name}' ({new_code}).", "success")
             return redirect(url_for("admin.dashboard"))
 
-    return render_template("admin_edit_event_code.html", event=event)
+    return render_template("admin_edit_event.html", event=event)
 
 
 @bp.route("/events/<int:event_id>/resync", methods=["POST"])

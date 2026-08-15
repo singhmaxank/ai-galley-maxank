@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Join Event{% endblock %}
+{% block title %}Find Your Photos{% endblock %}
 {% block content %}
 <div class="card centered-card join-card">
   <div class="join-icon" aria-hidden="true">
@@ -13,15 +13,28 @@
     </svg>
   </div>
   <h1>Find Your Photos</h1>
-  <p class="small-text">Enter your mobile number and the event code your host shared with you.</p>
-  <form method="post">
-    <label>Mobile Number</label>
-    <input type="tel" name="phone" inputmode="numeric" pattern="\d{10}" maxlength="10" placeholder="10-digit number" required autofocus>
-    <label>Event Code</label>
-    <input type="text" name="event_code" placeholder="e.g. SEEDBALL26" required style="text-transform:uppercase">
-    <button type="submit" class="btn">Enter Event</button>
+  <p class="small-text join-subtitle">Enter your mobile number and the event code your host shared with you.</p>
+
+  <form method="post" class="join-form">
+    <label for="phone">Mobile Number</label>
+    <div class="phone-field">
+      <span class="phone-prefix">+91</span>
+      <input
+        type="tel" id="phone" name="phone"
+        inputmode="numeric" pattern="\d{10}" maxlength="10"
+        placeholder="98765 43210" required autofocus autocomplete="tel-national">
+    </div>
+
+    <label for="event_code">Event Code</label>
+    <input
+      type="text" id="event_code" name="event_code"
+      class="event-code-field"
+      placeholder="BHUMIPATNA" required autocomplete="off" autocapitalize="characters">
+
+    <button type="submit" class="btn btn-full">Enter Event →</button>
   </form>
-  <p class="small-text" style="margin-top:20px;">
+
+  <p class="small-text join-footer">
     Are you the host? <a href="{{ url_for('auth.login') }}">Admin login</a>
   </p>
 </div>

@@ -60,6 +60,11 @@ class Photo(db.Model):
     filename = db.Column(db.String(300), nullable=False)
     local_path = db.Column(db.String(500), nullable=False)
     thumbnail_path = db.Column(db.String(500), nullable=True)
+    # Thumbnail bytes stored directly in the database (small - a few dozen KB
+    # each). This is what makes thumbnails load instantly and reliably even
+    # after a free-tier restart wipes local disk: they never depend on the
+    # filesystem or a live re-fetch from Google Drive.
+    thumbnail_data = db.Column(db.LargeBinary, nullable=True)
     faces_processed = db.Column(db.Boolean, default=False)
 
     embeddings = db.relationship(

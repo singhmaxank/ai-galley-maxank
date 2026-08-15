@@ -26,7 +26,7 @@
       </td>
       <td>{{ e.processed_photos }} / {{ e.total_photos }}</td>
       <td>
-        <a class="btn-small" href="{{ url_for('admin.edit_event_code', event_id=e.id) }}">Code</a>
+        <a class="btn-small" href="{{ url_for('admin.edit_event', event_id=e.id) }}">Edit</a>
         <form method="post" action="{{ url_for('admin.resync_event', event_id=e.id) }}" style="display:inline">
           <button class="btn-small" type="submit">Re-sync</button>
         </form>

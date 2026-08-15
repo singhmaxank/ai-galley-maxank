@@ -56,6 +56,7 @@ def _migrate_add_missing_columns(app):
         "ALTER TABLE users ALTER COLUMN username DROP NOT NULL",
         "ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL",
         "ALTER TABLE events ADD COLUMN IF NOT EXISTS event_code VARCHAR(20)",
+        "ALTER TABLE photos ADD COLUMN IF NOT EXISTS thumbnail_data BYTEA",
     ]
     try:
         with db.engine.connect() as conn:

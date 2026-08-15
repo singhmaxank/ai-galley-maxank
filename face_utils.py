@@ -9,6 +9,7 @@ list, which is fast even for a few thousand photos.
 import numpy as np
 import face_recognition
 from PIL import Image, ImageOps
+import io
 
 # Cap the longest edge before face detection. This is the single biggest lever
 # on both memory use and speed - a 4000x3000 phone photo has ~25x more pixels
@@ -28,12 +29,16 @@ def _load_resized_array(image_path: str, max_dim: int = MAX_DETECTION_DIM):
         return np.array(img)
 
 
-def make_thumbnail(src_path: str, dest_path: str, max_size=(500, 500)):
+def make_thumbnail_bytes(src_path: str, max_size=(420, 420), quality=78):
+    """Returns JPEG thumbnail bytes (for storing in the DB) - see note in
+    models.Photo.thumbnail_data on why thumbnails live in Postgres, not disk."""
     with Image.open(src_path) as img:
         img = ImageOps.exif_transpose(img)
         img = img.convert("RGB")
-        img.thumbnail(max_size)
-        img.save(dest_path, "JPEG", quality=85)
+        img.thumbnail(max_size, Image.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=quality, optimize=True)
+        return buf.getvalue()
 
 
 def encode_faces_in_image(image_path: str):

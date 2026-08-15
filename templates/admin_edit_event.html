@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Edit Event{% endblock %}
+{% block content %}
+<div class="card centered-card">
+  <h1>Edit Event</h1>
+  <form method="post">
+    <label>Event Name</label>
+    <input type="text" name="name" value="{{ event.name }}" required>
+    <label>Event Code</label>
+    <input type="text" name="event_code" value="{{ event.event_code or '' }}" required style="text-transform:uppercase" placeholder="BHUMIPATNA">
+    <p class="small-text">Guests enter their phone number + this code at /join to unlock this event's photos.</p>
+    <button type="submit">Save Changes</button>
+  </form>
+  <a href="{{ url_for('admin.dashboard') }}">&larr; Back</a>
+</div>
+{% endblock %}

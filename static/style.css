@@ -125,7 +125,7 @@ h3 { font-family: var(--font-display); font-weight: 600; margin: 0 0 4px; }
 .centered-card { max-width: 400px; margin: 50px auto; }
 
 form label { display: block; margin-top: 14px; font-size: 0.82rem; color: var(--text-muted); font-family: var(--font-mono); letter-spacing: 0.01em; }
-form input[type=text], form input[type=password], form input[type=file] {
+form input[type=text], form input[type=tel], form input[type=password], form input[type=file] {
   width: 100%;
   padding: 11px 13px;
   background: var(--glass);
@@ -137,7 +137,7 @@ form input[type=text], form input[type=password], form input[type=file] {
   font-size: 0.95rem;
   transition: border-color 0.2s var(--ease);
 }
-form input[type=text]:focus, form input[type=password]:focus {
+form input[type=text]:focus, form input[type=tel]:focus, form input[type=password]:focus {
   outline: none;
   border-color: var(--violet-bright);
 }
@@ -329,3 +329,41 @@ a:focus-visible, button:focus-visible, input:focus-visible {
 .join-card { text-align: center; }
 .join-icon { width: 56px; height: 56px; margin: 0 auto 12px; }
 .join-card form { text-align: left; }
+
+/* ---------- Join page refinements ---------- */
+.join-subtitle { margin-top: 8px; margin-bottom: 4px; }
+.join-form { margin-top: 6px; }
+.join-footer { margin-top: 22px; text-align: center; }
+
+.phone-field {
+  display: flex;
+  align-items: stretch;
+  margin-top: 6px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--glass);
+  transition: border-color 0.2s var(--ease);
+}
+.phone-field:focus-within { border-color: var(--violet-bright); }
+.phone-prefix {
+  display: flex; align-items: center;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  background: var(--glass-border);
+  border-right: 1px solid var(--glass-border);
+}
+.phone-field input {
+  border: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.phone-field input:focus { box-shadow: none !important; }
+
+.event-code-field { letter-spacing: 0.06em; font-family: var(--font-mono); }
+.event-code-field::placeholder { font-family: var(--font-body); letter-spacing: normal; }
+
+.btn-full { width: 100%; justify-content: center; }

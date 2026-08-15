@@ -5,7 +5,7 @@ import zipfile
 
 from flask import (
     Blueprint, render_template, redirect, url_for, request, flash,
-    send_file, current_app, session, abort
+    send_file, current_app, session, abort, make_response
 )
 from flask_login import login_required, current_user
 from sqlalchemy.orm import selectinload
@@ -127,6 +127,19 @@ def photo_thumb(photo_id):
     photo = Photo.query.get_or_404(photo_id)
     if not _guest_can_access(photo.event_id):
         abort(403)
+
+    # Thumbnails are stored directly in Postgres precisely so this route
+    # never has to touch disk or Google Drive - instant regardless of
+    # free-tier restarts. This is the fast path almost every request takes.
+    if photo.thumbnail_data:
+        response = make_response(photo.thumbnail_data)
+        response.headers["Content-Type"] = "image/jpeg"
+        # Content is immutable per photo id - let the browser cache it hard
+        # so repeat views (scrolling back, revisiting the event) cost nothing.
+        response.headers["Cache-Control"] = "public, max-age=604800, immutable"
+        return response
+
+    # Fallback for any photo synced before thumbnails moved into the DB.
     path = photo.thumbnail_path or photo.local_path
     if not os.path.exists(path):
         if not _ensure_local_file(photo):
