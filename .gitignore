@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+instance/
+drive_cache/
+.env
+*.db

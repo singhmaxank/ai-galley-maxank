@@ -1,0 +1,136 @@
+import os
+import tempfile
+import zipfile
+
+from flask import (
+    Blueprint, render_template, redirect, url_for, request, flash,
+    send_file, current_app, session, abort
+)
+from flask_login import login_required, current_user
+
+from models import Event, Photo, FaceEmbedding
+import face_utils
+
+bp = Blueprint("guest", __name__)
+
+
+@bp.route("/")
+@login_required
+def dashboard():
+    events = Event.query.filter_by(sync_status="ready").order_by(Event.created_at.desc()).all()
+    return render_template("guest_dashboard.html", events=events)
+
+
+@bp.route("/events/<int:event_id>")
+@login_required
+def event_page(event_id):
+    event = Event.query.get_or_404(event_id)
+    photos = Photo.query.filter_by(event_id=event.id).all()
+    return render_template("event_page.html", event=event, photos=photos, matched_ids=None)
+
+
+# ---------- Full album download ----------
+
+@bp.route("/events/<int:event_id>/download-all")
+@login_required
+def download_all(event_id):
+    event = Event.query.get_or_404(event_id)
+    photos = Photo.query.filter_by(event_id=event.id).all()
+    return _stream_zip_of_photos(photos, f"{event.name}_full_album")
+
+
+# ---------- Single photo download ----------
+
+@bp.route("/photos/<int:photo_id>/download")
+@login_required
+def download_photo(photo_id):
+    photo = Photo.query.get_or_404(photo_id)
+    if not os.path.exists(photo.local_path):
+        abort(404)
+    return send_file(photo.local_path, as_attachment=True, download_name=photo.filename)
+
+
+@bp.route("/photos/<int:photo_id>/thumb")
+@login_required
+def photo_thumb(photo_id):
+    photo = Photo.query.get_or_404(photo_id)
+    path = photo.thumbnail_path or photo.local_path
+    if not os.path.exists(path):
+        abort(404)
+    return send_file(path)
+
+
+# ---------- Face scan matching ----------
+
+@bp.route("/events/<int:event_id>/scan-face", methods=["POST"])
+@login_required
+def scan_face(event_id):
+    event = Event.query.get_or_404(event_id)
+
+    selfie = request.files.get("selfie")
+    if not selfie or selfie.filename == "":
+        flash("Please choose or capture a selfie photo.", "error")
+        return redirect(url_for("guest.event_page", event_id=event_id))
+
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
+        selfie.save(tmp.name)
+        tmp_path = tmp.name
+
+    try:
+        selfie_encoding = face_utils.encode_selfie(tmp_path)
+    finally:
+        os.remove(tmp_path)
+
+    if selfie_encoding is None:
+        flash("No face detected in that photo. Try a clearer, front-facing selfie.", "error")
+        return redirect(url_for("guest.event_page", event_id=event_id))
+
+    photos = Photo.query.filter_by(event_id=event.id).all()
+    photo_embeddings = []
+    for p in photos:
+        vectors = [fe.vector for fe in p.embeddings]
+        photo_embeddings.append((p.id, vectors))
+
+    tolerance = current_app.config["FACE_MATCH_TOLERANCE"]
+    matched_ids = face_utils.find_matching_photo_ids(selfie_encoding, photo_embeddings, tolerance)
+
+    # remember the match for this session so "download all matches" works too
+    session[f"matches_event_{event_id}"] = list(matched_ids)
+
+    return render_template("event_page.html", event=event, photos=photos, matched_ids=matched_ids)
+
+
+@bp.route("/events/<int:event_id>/download-matches")
+@login_required
+def download_matches(event_id):
+    event = Event.query.get_or_404(event_id)
+    matched_ids = session.get(f"matches_event_{event_id}")
+    if not matched_ids:
+        flash("Scan your face first to find your photos.", "error")
+        return redirect(url_for("guest.event_page", event_id=event_id))
+
+    photos = Photo.query.filter(Photo.id.in_(matched_ids)).all()
+    return _stream_zip_of_photos(photos, f"{event.name}_my_photos")
+
+
+# ---------- helper ----------
+
+def _stream_zip_of_photos(photos, zip_basename):
+    if not photos:
+        flash("No photos to download.", "error")
+        return redirect(request.referrer or url_for("guest.dashboard"))
+
+    fd, zip_path = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zf:
+        for photo in photos:
+            if os.path.exists(photo.local_path):
+                zf.write(photo.local_path, arcname=photo.filename)
+
+    return send_file(
+        zip_path,
+        as_attachment=True,
+        download_name=f"{zip_basename}.zip",
+        mimetype="application/zip",
+    )

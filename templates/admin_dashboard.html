@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block content %}
+<h1>Admin Dashboard</h1>
+
+<section class="card">
+  <div class="section-header">
+    <h2>Events</h2>
+    <a class="btn" href="{{ url_for('admin.create_event') }}">+ New Event</a>
+  </div>
+  <table>
+    <tr><th>Name</th><th>Status</th><th>Photos</th><th>Actions</th></tr>
+    {% for e in events %}
+    <tr>
+      <td>{{ e.name }}</td>
+      <td>
+        <span class="badge badge-{{ e.sync_status }}">{{ e.sync_status }}</span>
+        <div class="small-text">{{ e.sync_message }}</div>
+      </td>
+      <td>{{ e.processed_photos }} / {{ e.total_photos }}</td>
+      <td>
+        <form method="post" action="{{ url_for('admin.resync_event', event_id=e.id) }}" style="display:inline">
+          <button class="btn-small" type="submit">Re-sync</button>
+        </form>
+        <form method="post" action="{{ url_for('admin.delete_event', event_id=e.id) }}" style="display:inline"
+              onsubmit="return confirm('Delete this event and all its photos?');">
+          <button class="btn-small btn-danger" type="submit">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4">No events yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card">
+  <div class="section-header">
+    <h2>Guest Users</h2>
+    <a class="btn" href="{{ url_for('admin.create_user') }}">+ New User</a>
+  </div>
+  <table>
+    <tr><th>Name</th><th>Username</th><th>Change Password</th><th>Actions</th></tr>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.name }}</td>
+      <td>{{ u.username }}</td>
+      <td>
+        <form method="post" action="{{ url_for('admin.change_password', user_id=u.id) }}" style="display:flex; gap:6px;">
+          <input type="password" name="password" placeholder="New password" required minlength="4">
+          <button class="btn-small" type="submit">Update</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="{{ url_for('admin.delete_user', user_id=u.id) }}"
+              onsubmit="return confirm('Delete this user?');">
+          <button class="btn-small btn-danger" type="submit">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4">No guest users yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

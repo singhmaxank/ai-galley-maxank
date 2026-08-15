@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ event.name }}{% endblock %}
+{% block content %}
+<h1>{{ event.name }}</h1>
+
+<div class="action-bar">
+  <a class="btn" href="{{ url_for('guest.download_all', event_id=event.id) }}">⬇ Download Full Album ({{ photos|length }} photos)</a>
+
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('guest.scan_face', event_id=event.id) }}" class="scan-form">
+    <input type="file" name="selfie" accept="image/*" capture="user" required>
+    <button class="btn" type="submit">🙂 Scan My Face</button>
+  </form>
+
+  {% if matched_ids %}
+    <a class="btn btn-accent" href="{{ url_for('guest.download_matches', event_id=event.id) }}">
+      ⬇ Download My {{ matched_ids|length }} Photos
+    </a>
+  {% endif %}
+</div>
+
+{% if matched_ids is not none %}
+  <h2>{{ matched_ids|length }} photo(s) matched your face</h2>
+{% else %}
+  <h2>All Photos</h2>
+{% endif %}
+
+<div class="grid photo-grid">
+  {% for p in photos %}
+    {% if matched_ids is none or p.id in matched_ids %}
+    <div class="photo-tile">
+      <img src="{{ url_for('guest.photo_thumb', photo_id=p.id) }}" loading="lazy" alt="{{ p.filename }}">
+      <a class="btn-small" href="{{ url_for('guest.download_photo', photo_id=p.id) }}">Download</a>
+    </div>
+    {% endif %}
+  {% endfor %}
+</div>
+{% endblock %}
